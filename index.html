@@ -544,7 +544,7 @@ header .th{padding:6px 10px;font-size:15px;line-height:1}
         </div>
 
         <section id="v1">
-            <div class="card"><div class="row"><div><label>Tahun lulus</label><select id="fy" onchange="renderDash()"></select></div></div>
+            <div class="card"><div class="row"><div><label>Tahun lulus</label><select id="fy" onchange="renderDash()"></select></div><div id="wJd" class="hide"><label>Jenjang</label><select id="fj" onchange="setJen(this.value)"><option value="">Semua jenjang</option><option>SMA</option><option>SMK</option></select></div></div>
                 <div class="kpis" id="stat"></div></div>
             <div class="card"><b>Grafik status alumni</b> <small>(dari alumni yang sudah mengisi; lingkaran mengikuti filter tahun di atas)</small>
                 <div class="cols" style="margin-top:12px"><div id="chDonut"></div><div><div style="font-weight:600;font-size:13px;margin-bottom:6px">Komposisi status per tahun lulus</div><div id="chYear"></div></div></div></div>
@@ -616,6 +616,7 @@ header .th{padding:6px 10px;font-size:15px;line-height:1}
             <div class="card no-print">
                 <div class="row">
                     <div><label>Tahun lulus</label><select id="lyr" onchange="renderLaporan()"></select></div>
+                    <div id="wJl" class="hide"><label>Jenjang</label><select id="lj" onchange="setJen(this.value)"><option value="">Semua jenjang</option><option>SMA</option><option>SMK</option></select></div>
                     <div id="wLs" class="hide"><label>Sekolah</label><select id="lsk" onchange="renderLaporan()"></select></div>
                     <button onclick="cetak()">Cetak / Simpan PDF</button><button class="g" onclick="exportXlsx()">Unduh Excel</button>
                 </div>
@@ -747,7 +748,7 @@ async function doLogin(){
     bl.disabled=false;bl.textContent='Masuk';
 }
 function doLogout(){stopHeartbeat();Object.keys(PCH).forEach(k=>delete PCH[k]);
-    PRE=null;PRER=null;busy('');
+    PRE=null;PRER=null;JEN='';busy('');
     if(T)call('logout',T).catch(()=>{});
     T='';U=null;D=[];R=[];ls.del('ts_t');ls.del('ts_u');
     $('app').classList.add('hide');$('login').classList.remove('hide');
@@ -758,7 +759,7 @@ async function start(){
     $('login').classList.add('hide');$('app').classList.remove('hide');
     const adm=U.role==='admin',alm=U.role==='alumni';
     $('sk').textContent=U.sekolah;$('t3').classList.toggle('hide',!adm);$('cSek').classList.toggle('hide',!adm);$('wRs').classList.toggle('hide',!adm);
-    $('tabs').classList.toggle('hide',alm);$('t6').classList.toggle('hide',!adm);$('wLs').classList.toggle('hide',!adm);$('wSk').classList.toggle('hide',!adm);
+    $('tabs').classList.toggle('hide',alm);$('t6').classList.toggle('hide',!adm);$('wLs').classList.toggle('hide',!adm);$('wSk').classList.toggle('hide',!adm);$('wJd').classList.toggle('hide',!adm);$('wJl').classList.toggle('hide',!adm);
     await load();
     startHeartbeat();
     if(alm){fillSaya();tab(4)}else tab(1);
@@ -775,6 +776,7 @@ async function load(){
             D=hasil[0];R=hasil[1];
         }
     }catch(e){alert(e.message);if(/Sesi/.test(e.message))doLogout();return}
+    bangunJenjang();
     // Tahun pada filter = tahun alumni terdata + tahun pada rekap lulusan (termasuk dari aplikasi Laporan Kelulusan)
     const yrs=[...new Set(D.map(d=>Number(d.TahunLulus)).concat(R.map(r=>Number(r.Tahun))))].filter(Boolean).sort((a,b)=>b-a);
     const opt='<option value="">Semua tahun</option>'+yrs.map(y=>`<option>${y}</option>`).join('');
@@ -787,23 +789,39 @@ async function load(){
 function tab(n){if(n===6)loadOps();if(n===7)renderLaporan();[1,2,3,4,5,6,7].forEach(i=>{const v=$('v'+i),b=$('t'+i);if(v)v.classList.toggle('hide',i!==n);if(b)b.classList.toggle('on',i===n)})}
 function home(){tab(U&&U.role==='alumni'?4:1)}
 const done=d=>ST.indexOf(d.Status)>=0;
+// ---- Filter jenjang (SMA / SMK): jenjang sekolah diambil dari kolom Jenjang pada rekap lulusan ----
+let JEN='';                          // '' = semua, 'SMA', atau 'SMK' (hanya admin)
+const JJ={};                         // peta NPSN / nama sekolah -> jenjang
+function jenjangField(v){const s=String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'');return s.indexOf('SMK')>=0?'SMK':s.indexOf('SMA')>=0?'SMA':''}
+function bangunJenjang(){
+    Object.keys(JJ).forEach(k=>delete JJ[k]);
+    R.forEach(r=>{const j=jenjangField(r.Jenjang);if(!j)return;if(r.NPSN)JJ['P'+r.NPSN]=j;JJ['N'+String(r.Sekolah||'').toUpperCase().replace(/[^A-Z0-9]/g,'')]=j});
+}
+function jenjangOf(x){
+    if(x.NPSN&&JJ['P'+x.NPSN])return JJ['P'+x.NPSN];
+    const k=String(x.Sekolah||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+    if(JJ['N'+k])return JJ['N'+k];
+    return k.indexOf('SMK')===0?'SMK':k.indexOf('SMA')===0?'SMA':'';   // cadangan: dari awalan nama sekolah
+}
+const inJen=x=>!JEN||jenjangOf(x)===JEN;
+function setJen(v){JEN=v||'';['fj','lj'].forEach(i=>{const e=$(i);if(e)e.value=JEN});renderDash();fillLap()}
 function cnt(rows){const c={};ST.forEach(s=>c[s]=0);rows.forEach(r=>{if(c[r.Status]!=null)c[r.Status]++});return c}
 
 const pct=(a,b)=>{if(!b)return '0';const p=a*100/b;return (p>0&&p<1?p.toFixed(2):p<10?p.toFixed(1):p.toFixed(0)).replace('.',',')};
 const SCOL=['#2563eb','#16a34a','#f59e0b','#8b5cf6','#ef4444'],SICO=['🎓','💼','🏪','📚','🔍'];
 function renderDash(){
-    const y=$('fy').value,rows=y?D.filter(d=>String(d.TahunLulus)===y):D,c=cnt(rows),n=rows.length,f=rows.filter(done).length;
+    const y=$('fy').value,DJ=D.filter(inJen),rows=y?DJ.filter(d=>String(d.TahunLulus)===y):DJ,c=cnt(rows),n=rows.length,f=rows.filter(done).length;
     const pc=n?Math.min(f*100/n,100):0,RR=52,CC=2*Math.PI*RR;
     $('stat').innerHTML=`<div class="hero"><div class="ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="${RR}" class="rg0"/><circle cx="60" cy="60" r="${RR}" class="rg1" stroke-dasharray="${CC*pc/100} ${CC}" transform="rotate(-90 60 60)"/></svg><div class="igRt"><b>${pct(f,n)}%</b><span>sudah diisi</span></div></div><div class="hn"><div><span>👥 Total alumni</span><b>${n}</b></div><div><span>✅ Sudah diisi</span><b class="ok">${f}</b></div><div><span>⏳ Belum diisi</span><b class="warn">${n-f}</b></div></div></div><div class="sts">`+ST.map((st,k)=>`<div class="k2" style="--c:${SCOL[k]}"><i>${SICO[k]}</i><b>${c[st]}</b><span>${esc(st)}</span><div class="mb"><div style="width:${f?c[st]*100/f:0}%"></div></div><em>${pct(c[st],f)}% dari yang terisi</em></div>`).join('')+'</div>';
     $('bars').innerHTML=ST.map(s=>{const p=f?(c[s]*100/f):0;let x='';
         return `<div>${s} — ${c[s]} (${p.toFixed(1)}%)<div class="bar" style="margin-bottom:${x?2:10}px"><i style="width:${p}%"></i></div>${x?'<div style="margin-bottom:10px">'+x+'</div>':''}</div>`}).join('');
-    const yrs=[...new Set(D.map(d=>d.TahunLulus))].sort((a,b)=>b-a);
+    const yrs=[...new Set(DJ.map(d=>d.TahunLulus))].sort((a,b)=>b-a);
     $('rekap').innerHTML='<tr><th>Tahun</th>'+ST.map(s=>`<th>${s}</th>`).join('')+'<th>Belum</th><th>Total</th></tr>'+
-        yrs.map(yy=>{const r=D.filter(d=>d.TahunLulus===yy),k=cnt(r);return `<tr><td>${esc(yy)}</td>${ST.map(s=>`<td>${k[s]}</td>`).join('')}<td>${r.filter(d=>!done(d)).length}</td><td><b>${r.length}</b></td></tr>`}).join('');
+        yrs.map(yy=>{const r=DJ.filter(d=>d.TahunLulus===yy),k=cnt(r);return `<tr><td>${esc(yy)}</td>${ST.map(s=>`<td>${k[s]}</td>`).join('')}<td>${r.filter(d=>!done(d)).length}</td><td><b>${r.length}</b></td></tr>`}).join('');
     renderRekap();renderCharts();
     if(U.role==='admin'){
-        const sks=[...new Set(D.map(d=>d.Sekolah))].sort();
-        $('rekapSek').innerHTML='<tr><th>Sekolah</th><th>Total</th><th>Terisi</th><th>Progres</th></tr>'+sks.map(s=>{const r=D.filter(d=>d.Sekolah===s),t=r.filter(done).length,p=r.length?t*100/r.length:0;
+        const sks=[...new Set(DJ.map(d=>d.Sekolah))].sort();
+        $('rekapSek').innerHTML='<tr><th>Sekolah</th><th>Total</th><th>Terisi</th><th>Progres</th></tr>'+sks.map(s=>{const r=DJ.filter(d=>d.Sekolah===s),t=r.filter(done).length,p=r.length?t*100/r.length:0;
             return `<tr><td>${esc(s)}</td><td>${r.length}</td><td>${t}</td><td style="min-width:140px">${pct(t,r.length)}%<div class="bar" style="margin:2px 0 0"><i style="width:${p}%"></i></div></td></tr>`}).join('');
     }
 }
@@ -813,12 +831,12 @@ const nv=v=>(v===''||v==null||isNaN(v))?0:Number(v);
 const jml=r=>r.Jumlah!==''&&r.Jumlah!=null?nv(r.Jumlah):nv(r.L)+nv(r.P);
 function renderRekap(){
     const adm=U.role==='admin',sel=$('rs');
-    if(adm){const sks=[...new Set(R.map(r=>r.Sekolah))].sort(),cur=sel.value;
-        if(sel.options.length!==sks.length+1){sel.innerHTML='<option value="">Semua sekolah</option>'+sks.map(s=>`<option>${esc(s)}</option>`).join('');sel.value=sks.includes(cur)?cur:''}}
-    const pick=adm?sel.value:'',rows=R.filter(r=>!pick||r.Sekolah===pick),note=$('rkNote');
+    if(adm){const sks=[...new Set(R.filter(inJen).map(r=>r.Sekolah))].sort(),cur=sel.value;
+        {sel.innerHTML='<option value="">Semua sekolah</option>'+sks.map(s=>`<option>${esc(s)}</option>`).join('');sel.value=sks.includes(cur)?cur:''}}
+    const pick=adm?sel.value:'',rows=R.filter(r=>inJen(r)&&(!pick||r.Sekolah===pick)),note=$('rkNote');
     if(!rows.length){$('rk').innerHTML='';$('rj').innerHTML='';$('rjT').textContent='';
         note.textContent=adm?'Rekap lulusan belum diimpor. Gunakan tab Impor Excel (bagian 3).':'Rekap lulusan untuk sekolah ini belum tersedia. Hubungi admin dinas.';return}
-    const pnp=(rows[0]||{}).NPSN,al=D.filter(d=>!pick||((d.NPSN&&pnp)?String(d.NPSN)===String(pnp):norm(d.Sekolah)===norm(pick)));
+    const pnp=(rows[0]||{}).NPSN,al=D.filter(d=>inJen(d)&&(!pick||((d.NPSN&&pnp)?String(d.NPSN)===String(pnp):norm(d.Sekolah)===norm(pick))));
     const yrs=[...new Set(rows.map(r=>Number(r.Tahun)))].sort((a,b)=>a-b);
     let tL=0,tP=0,tJ=0,tT=0,tF=0,html='';
     yrs.forEach(y=>{const r=rows.filter(x=>Number(x.Tahun)===y),L=r.reduce((a,x)=>a+nv(x.L),0),P=r.reduce((a,x)=>a+nv(x.P),0),J=r.reduce((a,x)=>a+jml(x),0);
@@ -985,25 +1003,26 @@ function stackYear(rows){
         return `<div class="sy"><span>${y}</span><div class="sb">${f?ST.map((s,i)=>c[s]?`<i style="width:${c[s]*100/f}%;background:${COL[i]}" title="${esc(s)}: ${c[s]}"></i>`:'').join(''):'<em>belum ada yang mengisi</em>'}</div><small>${f}/${r.length}</small></div>`}).join('')||'<small>Belum ada data.</small>';
 }
 function renderCharts(){
-    const y=$('fy').value,rows=y?D.filter(d=>String(d.TahunLulus)===y):D;
-    $('chDonut').innerHTML=donut(cnt(rows),rows.filter(done).length);$('chYear').innerHTML=stackYear(D);
+    const y=$('fy').value,DJ=D.filter(inJen),rows=y?DJ.filter(d=>String(d.TahunLulus)===y):DJ;
+    $('chDonut').innerHTML=donut(cnt(rows),rows.filter(done).length);$('chYear').innerHTML=stackYear(DJ);
 }
 
 // ---- Laporan ----
 function sameSek(a,b){return (a.NPSN&&b.NPSN)?String(a.NPSN)===String(b.NPSN):norm(a.Sekolah)===norm(b.Sekolah)}
 function fillLap(){
     if(U.role==='alumni')return;
+    if($('lj'))$('lj').value=JEN;
     const yrs=[...new Set(D.map(d=>Number(d.TahunLulus)).concat(R.map(r=>Number(r.Tahun))))].filter(Boolean).sort((a,b)=>b-a),cy=$('lyr').value;
     $('lyr').innerHTML='<option value="">Semua tahun</option>'+yrs.map(y=>`<option>${y}</option>`).join('');$('lyr').value=yrs.map(String).includes(cy)?cy:'';
-    if(U.role==='admin'){const sks=[...new Set(D.map(d=>d.Sekolah).concat(R.map(r=>r.Sekolah)))].filter(Boolean).sort(),cs=$('lsk').value;
+    if(U.role==='admin'){const sks=[...new Set(D.filter(inJen).map(d=>d.Sekolah).concat(R.filter(inJen).map(r=>r.Sekolah)))].filter(Boolean).sort(),cs=$('lsk').value;
         $('lsk').innerHTML='<option value="">Semua sekolah</option>'+sks.map(x=>`<option>${esc(x)}</option>`).join('');$('lsk').value=sks.includes(cs)?cs:''}
     if(!$('v7').classList.contains('hide'))renderLaporan();
 }
 function lapModel(){
     const adm=U.role==='admin',y=$('lyr').value,sk=adm?$('lsk').value:'';
     const sample=sk?(D.find(d=>d.Sekolah===sk)||R.find(r=>r.Sekolah===sk)):null;
-    const al=D.filter(d=>(!sample||sameSek(d,sample))&&(!y||String(d.TahunLulus)===y));
-    const rk=R.filter(r=>(!sample||sameSek(r,sample))&&(!y||String(r.Tahun)===y));
+    const al=D.filter(d=>inJen(d)&&(!sample||sameSek(d,sample))&&(!y||String(d.TahunLulus)===y));
+    const rk=R.filter(r=>inJen(r)&&(!sample||sameSek(r,sample))&&(!y||String(r.Tahun)===y));
     const c=cnt(al),f=al.filter(done).length,lul=rk.reduce((a,r)=>a+jml(r),0);
     const years=[...new Set(al.map(d=>Number(d.TahunLulus)).concat(rk.map(r=>Number(r.Tahun))))].filter(Boolean).sort((a,b)=>a-b);
     const perYear=years.map(yy=>{const a=al.filter(d=>Number(d.TahunLulus)===yy);return {y:yy,lulusan:rk.filter(r=>Number(r.Tahun)===yy).reduce((s,r)=>s+jml(r),0),terdata:a.length,terisi:a.filter(done).length,c:cnt(a)}});
@@ -1013,7 +1032,7 @@ function lapModel(){
         rk.forEach(r=>{(g[key(r)]=g[key(r)]||{Sekolah:r.Sekolah,NPSN:r.NPSN,a:[],lul:0}).lul+=jml(r)});
         perSek=Object.values(g).sort((p,q)=>String(p.Sekolah).localeCompare(String(q.Sekolah))).map(o=>({Sekolah:o.Sekolah,NPSN:o.NPSN,lulusan:o.lul,terdata:o.a.length,terisi:o.a.filter(done).length,c:cnt(o.a)}))}
     return {adm,y,sk,al,c,f,lul,perYear,perSek,hasRekap:R.length>0,
-        scope:adm?(sk||'Semua Sekolah (Kabupaten Gunungkidul)'):U.sekolah,per:y?'Tahun lulus '+y:'Semua tahun lulus',
+        scope:adm?(sk||'Semua Sekolah'+(JEN?' '+JEN:'')+' (Kabupaten Gunungkidul)'):U.sekolah,per:(y?'Tahun lulus '+y:'Semua tahun lulus')+(adm&&JEN?' · Jenjang '+JEN:''),
         tgl:new Date().toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'})};
 }
 function renderLaporan(){
@@ -1044,7 +1063,7 @@ function exportXlsx(){
     add('Daftar Alumni',[['Sekolah','NPSN','Tahun lulus','NISN','Nama','JK','Status','Domisili','Kota','No. HP']].concat(al.map(d=>[d.Sekolah,String(d.NPSN||''),d.TahunLulus,String(d.NISN||''),d.Nama,d.JK,d.Status||'(belum diisi)',d.Domisili||'',d.Kota||'',String(d.Telepon||'')])),[36,11,11,13,32,5,36,14,16,16]);
     const out=XLSX.write(wb,{type:'array',bookType:'xlsx'}),a=document.createElement('a');
     a.href=URL.createObjectURL(new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
-    a.download='laporan-pendataan-lulusan-'+m.scope.replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)+'-'+(m.y||'semua-tahun')+'.xlsx';a.click();
+    a.download='laporan-pendataan-lulusan-'+m.scope.replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)+'-'+(m.y||'semua-tahun')+(m.adm&&JEN?'-'+JEN:'')+'.xlsx';a.click();
 }
 function exportCsv(){
     const cols=['Sekolah','TahunLulus','NISN','Nama','JK','Status','Domisili','Kota','Telepon'];
